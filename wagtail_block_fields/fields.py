@@ -6,6 +6,7 @@ https://github.com/wagtail/wagtail/blob/main/wagtail/fields.py
 https://github.com/wagtail/wagtail/blob/main/wagtail/blocks/stream_block.py
 """
 
+import copy
 import copyreg
 import json
 from pickle import PickleError
@@ -117,6 +118,35 @@ def restore_block_value(app_label, model_name, field_name, prepared):
     return field.to_python(prepared)
 
 
+def complete_default(block, value):
+    """A default with every field of every struct in it filled in.
+
+    A default may name only some of the fields of a struct, at any depth, in a
+    struct, in a list of structs, or in a struct in either. Wagtail fills in the
+    outermost struct of a default and nothing below it, so what is left out of
+    an inner one would be missing from the value, and reading it by name would
+    fail. A value that is already a block value has all of its fields.
+    """
+    if (
+        isinstance(block, StructBlock)
+        and isinstance(value, dict)
+        and not isinstance(value, StructValue)
+    ):
+        return block.normalize(
+            {
+                name: complete_default(child, value[name]) if name in value else child.get_default()
+                for name, child in block.child_blocks.items()
+            }
+        )
+    if (
+        isinstance(block, ListBlock)
+        and isinstance(value, (list, tuple))
+        and not isinstance(value, ListValue)
+    ):
+        return block.normalize([complete_default(block.child_block, item) for item in value])
+    return value
+
+
 class BaseBlockField(models.Field):
     def __init__(self, block_lookup=None, **kwargs):
         self.block_lookup = block_lookup
@@ -165,7 +195,21 @@ class BaseBlockField(models.Field):
         return self.to_python(value)
 
     def formfield(self, **kwargs):
-        defaults = {"form_class": BlockField, "block": self.block}
+        """A form field that starts from the complete default.
+
+        Django hands a callable default such as `dict` to the form as it is, and
+        a form for a new object has no instance to take the value from, so the
+        editor would start from an empty value instead of the one a new instance
+        holds. `get_default` is given as a callable instead, so each form gets a
+        value of its own, and Django has no reason to render a hidden copy of the
+        initial value to compare with.
+        """
+        defaults = {
+            "form_class": BlockField,
+            "block": self.block,
+            "initial": self.get_default,
+            "show_hidden_initial": False,
+        }
         defaults.update(kwargs)
         return super().formfield(**defaults)
 
@@ -187,6 +231,19 @@ class BaseBlockField(models.Field):
     def contribute_to_class(self, cls, name, **kwargs):
         super().contribute_to_class(cls, name, **kwargs)
         setattr(cls, self.name, Creator(self))
+
+    def default_value(self):
+        """What the field was given as its default, or None when it has none.
+
+        A copy, so the value a model instance holds never is the one on the
+        field, and `default=None` is no default, as it is for a `StreamField`.
+        """
+        if not self.has_default():
+            return None
+        default = super().get_default()
+        if isinstance(default, (StructValue, ListValue)):
+            return self.block.to_python(self.block.get_prep_value(default))
+        return copy.deepcopy(default)
 
     def own(self, value):
         value._block_field = self
@@ -245,9 +302,25 @@ class StructField(BaseBlockField):
         return self.block.get_default()
 
     def get_default(self):
-        if self.has_default():
-            return self.block.normalize(super().get_default())
-        return self.block.get_default()
+        """The default as the block itself would give it, and complete.
+
+        `StructBlock.get_default()` fills every field the default leaves out with
+        that field's own default, so a struct in a `StreamField` is always
+        complete. `normalize()` does not, which is why a default such as `dict`
+        went through it as a struct with no fields at all.
+        """
+        default = self.default_value()
+        if default is None:
+            return self.block.get_default()
+        if isinstance(default, StructValue):
+            return default
+        return complete_default(
+            self.block,
+            {
+                name: default[name] if name in default else child_block.get_default()
+                for name, child_block in self.block.child_blocks.items()
+            },
+        )
 
     def deconstruct(self):
         name, path, _, kwargs = super().deconstruct()
@@ -318,9 +391,12 @@ class ListField(BaseBlockField):
         return self.block.empty_value()
 
     def get_default(self):
-        if self.has_default():
-            return self.block.normalize(super().get_default())
-        return self.block.get_default()
+        default = self.default_value()
+        if default is None:
+            return self.block.get_default()
+        if isinstance(default, ListValue):
+            return default
+        return complete_default(self.block, list(default))
 
     def deconstruct(self):
         name, path, _, kwargs = super().deconstruct()
@@ -386,9 +462,8 @@ class MultipleChoiceField(BaseBlockField):
         return []
 
     def get_default(self):
-        if self.has_default():
-            return super().get_default()
-        return []
+        default = self.default_value()
+        return [] if default is None else list(default)
 
     def deconstruct(self):
         name, path, args, kwargs = super().deconstruct()

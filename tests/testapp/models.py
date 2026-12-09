@@ -1,6 +1,13 @@
 from django.db import models
 
-from wagtail.blocks import CharBlock, ListBlock, RichTextBlock, StreamBlock, StructBlock
+from wagtail.blocks import (
+    CharBlock,
+    IntegerBlock,
+    ListBlock,
+    RichTextBlock,
+    StreamBlock,
+    StructBlock,
+)
 from wagtail.blocks.field_block import MultipleChoiceBlock, PageChooserBlock
 from wagtail.documents.blocks import DocumentChooserBlock
 from wagtail.images.blocks import ImageChooserBlock
@@ -106,6 +113,50 @@ class MultipleChoiceTestModel(models.Model):
         null=True,
         blank=True,
     )
+
+    class Meta:
+        app_label = "testapp"
+
+
+def partial_title():
+    return {"title": "Called"}
+
+
+class DefaultedBlock(StructBlock):
+    title = CharBlock()
+    subtitle = CharBlock(default="Subtitle")
+
+    class Meta:
+        default = {"title": "From Meta"}
+
+
+class DefaultsTestModel(models.Model):
+    struct_empty = StructField(AddressBlock(), default=dict)
+    struct_partial = StructField(
+        [("title", CharBlock()), ("count", IntegerBlock(default=42))],
+        default={"title": "Chosen"},
+    )
+    struct_callable = StructField(
+        [("title", CharBlock()), ("count", IntegerBlock(default=42))],
+        default=partial_title,
+    )
+    struct_none = StructField(AddressBlock(), null=True, blank=True, default=None)
+    struct_absent = StructField(DefaultedBlock(), blank=True)
+    struct_nested = StructField(
+        [
+            ("inner", StructBlock([("a", CharBlock(default="A")), ("b", CharBlock())])),
+            ("items", ListBlock(CharBlock(default="x"))),
+        ],
+        default=dict,
+    )
+    list_default = ListField(CharBlock(), default=["a", "b"])
+    list_empty = ListField(AddressBlock(), default=list)
+    list_absent = ListField(CharBlock(default="x"))
+    list_none = ListField(CharBlock(), null=True, blank=True, default=None)
+    list_structs = ListField(AddressBlock(), default=[{"street": "Main"}])
+    choices_empty = MultipleChoiceField(choices=COLOR_CHOICES, blank=True, default=list)
+    choices_default = MultipleChoiceField(choices=COLOR_CHOICES, default=["red"])
+    choices_none = MultipleChoiceField(choices=COLOR_CHOICES, null=True, blank=True, default=None)
 
     class Meta:
         app_label = "testapp"

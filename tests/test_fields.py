@@ -235,6 +235,42 @@ class StructFieldTests(TestCase):
         self.assertEqual(default["street"], "Callable Street")
         self.assertEqual(default["city"], "Callable City")
 
+    def test_an_empty_default_is_a_complete_struct(self):
+        field = StructField(
+            [
+                ("title", CharBlock(default="Default Title")),
+                ("count", IntegerBlock(default=42)),
+            ],
+            default=dict,
+        )
+        default = field.get_default()
+        self.assertEqual(list(default), ["title", "count"])
+        self.assertEqual(default["title"], "Default Title")
+        self.assertEqual(default["count"], 42)
+
+    def test_a_partial_default_keeps_what_it_names_and_fills_the_rest(self):
+        field = StructField(
+            [
+                ("title", CharBlock(default="Default Title")),
+                ("count", IntegerBlock(default=42)),
+            ],
+            default={"title": "Chosen"},
+        )
+        default = field.get_default()
+        self.assertEqual(default["title"], "Chosen")
+        self.assertEqual(default["count"], 42)
+
+    def test_a_default_is_what_the_block_and_a_stored_value_give(self):
+        field = StructField(
+            [
+                ("title", CharBlock(default="Default Title")),
+                ("count", IntegerBlock(default=42)),
+            ],
+            default=dict,
+        )
+        self.assertEqual(dict(field.get_default()), dict(field.block.get_default()))
+        self.assertEqual(dict(field.get_default()), dict(field.to_python({})))
+
     def test_default_in_form(self):
         field = StructField(
             AddressBlock(),
