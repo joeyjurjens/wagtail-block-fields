@@ -52,7 +52,7 @@ def reference(block, default):
     """The block as it would sit in a StreamField, with that default."""
     block = copy.copy(block)
     block.meta = copy.copy(block.meta)
-    block.meta.default = default
+    block.meta.default = default() if callable(default) else default
     return block
 
 

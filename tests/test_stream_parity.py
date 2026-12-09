@@ -41,7 +41,7 @@ def in_a_stream(block, default=None):
     block = copy.copy(block)
     if default is not None:
         block.meta = copy.copy(block.meta)
-        block.meta.default = default
+        block.meta.default = default() if callable(default) else default
     stream = StreamField([("item", block)])
     return stream, stream.stream_block.child_blocks["item"]
 
