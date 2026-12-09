@@ -1,6 +1,6 @@
 [project]
 name = "wagtail-block-fields"
-version = "0.5.1"
+version = "0.5.2"
 description = "Allows using StructBlock, ListBlock, and MultipleChoiceBlock as model fields"
 readme = "README.md"
 authors = [
